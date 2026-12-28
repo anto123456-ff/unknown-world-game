@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>UNKNOWN WORLD — Open World Prototype</title>
+<style>
+*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#081522;color:#f1f8ff;font-family:system-ui,Arial}canvas{display:block}
+#hud{position:fixed;inset:0;pointer-events:none}.glass{background:#071827c9;border:1px solid #8cdcf477;border-radius:13px;padding:10px;backdrop-filter:blur(8px);box-shadow:0 8px 24px #0005}
+#header{position:absolute;top:10px;left:10px;right:10px;display:flex;justify-content:space-between;gap:8px}.small{font-size:11px;color:#b8d8e8}.brand{font-weight:900;letter-spacing:1px;font-size:13px}.mission{max-width:58vw;font-size:12px;line-height:1.35}
+#bottom{position:absolute;bottom:10px;left:50%;transform:translateX(-50%);font-size:11px;white-space:nowrap;color:#e2f8ff;text-shadow:0 2px 4px #000}
+#toast{position:absolute;top:80px;left:50%;transform:translateX(-50%);display:none;font-size:12px}
+#dialog{position:absolute;bottom:25px;left:50%;transform:translateX(-50%);width:min(650px,92vw);display:none;pointer-events:auto}
+#speaker{font-weight:900;color:#9eeaff;font-size:12px;margin-bottom:5px}#words{font-size:14px;line-height:1.45}#continue{margin-top:10px;border:0;border-radius:9px;padding:9px 15px;background:#9eeaff;color:#082238;font-weight:900}
+#start{position:fixed;inset:0;z-index:5;display:grid;place-items:center;padding:18px;background:radial-gradient(ellipse at 50% 35%,#286079,#071522 70%)}
+#start .glass{width:min(620px,95vw);padding:26px;text-align:center}h1{font-size:clamp(29px,7vw,54px);line-height:1;margin:0 0 10px;text-shadow:0 0 24px #70dfff99}#start p{line-height:1.5;color:#c5dfeb;font-size:14px}
+#start button{background:#9eeaff;color:#092237;border:0;border-radius:11px;padding:13px 24px;font-size:16px;font-weight:900}
+#joystick{position:fixed;left:18px;bottom:25px;width:116px;height:116px;border:2px solid #bdefff88;border-radius:50%;background:#d7f7ff18;display:none;touch-action:none}
+#nub{position:absolute;left:32px;top:32px;width:48px;height:48px;border-radius:50%;background:#a5eaffaa;border:1px solid #e7fbff}
+#use{position:fixed;right:20px;bottom:40px;width:70px;height:70px;border-radius:50%;border:1px solid #d6f7ff99;background:#278eaecc;color:white;font-weight:900;display:none}
+#map{position:absolute;right:10px;top:78px;width:112px;height:112px;border-radius:12px;border:1px solid #a8e9ff88;background:#061725bb;overflow:hidden}
+#map canvas{width:100%;height:100%}
+@media(pointer:coarse){#joystick,#use{display:block}#bottom{bottom:150px}}
+</style></head>
+<body>
+<div id="start"><div class="glass">
+<h1>UNKNOWN WORLD</h1><div style="letter-spacing:4px;color:#9eeaff;font-weight:900">THE RISE OF ZYRAKSHARA</div>
+<p><b>OPEN WORLD BUILD · 01</b><br>Explore a larger futuristic city, discover hidden places, meet characters and travel between Earth and NOVARA.</p>
+<p><b>PC:</b> WASD move · mouse look · E interact<br><b>Mobile:</b> joystick move · drag right side to look · USE interact</p>
+<button id="begin">ENTER THE WORLD</button><p class="small">Prototype build. Internet connection required for the 3D engine.</p>
+</div></div>
+<div id="hud">
+ <div id="header"><div class="glass"><div class="brand">UNKNOWN WORLD</div><div class="small" id="chapter">NEW YORK · DAY 7</div></div><div class="glass mission" id="mission">MISSION: Explore the city and find Mia.</div></div>
+ <div id="map"><canvas id="mapcanvas" width="224" height="224"></canvas></div>
+ <div id="toast" class="glass"></div>
+ <div id="dialog" class="glass"><div id="speaker"></div><div id="words"></div><button id="continue">CONTINUE ▸</button></div>
+ <div id="bottom">Explore freely · Find glowing markers to interact</div>
+</div>
+<div id="joystick"><div id="nub"></div></div><button id="use">USE</button>
+<script src="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js"></script>
+<script>
+(()=>{
+const $=id=>document.getElementById(id);
+let scene,camera,renderer,player,clock,objects=[],markers=[],keys={},yaw=0,pitch=0,started=false,near=null,joy={x:0,y:0},zone="city",mission=0;
+const mapctx=$("mapcanvas").getContext("2d");
+const material=(c,rough=.85,metal=0)=>new THREE.MeshStandardMaterial({color:c,roughness:rough,metalness:metal});
+function add(mesh){scene.add(mesh);objects.push(mesh);return mesh}
+function cube(x,y,z,w,h,d,c,opts={}){let m=add(new THREE.Mesh(new THREE.BoxGeometry(w,h,d),material(c,.75,opts.metal||0)));m.position.set(x,y,z);return m}
+function ball(x,y,z,r,c,glow=false){let m=add(new THREE.Mesh(new THREE.SphereGeometry(r,16,12),material(c,.5,0)));m.position.set(x,y,z);if(glow){m.material.emissive.setHex(c);m.material.emissiveIntensity=.55}return m}
+function label(x,y,z,s){let cv=document.createElement("canvas"),ct=cv.getContext("2d");cv.width=512;cv.height=100;ct.fillStyle="#071827cc";ct.fillRect(0,0,512,100);ct.fillStyle="#dff9ff";ct.font="bold 34px Arial";ct.textAlign="center";ct.fillText(s,256,65);let tx=new THREE.CanvasTexture(cv),m=add(new THREE.Mesh(new THREE.PlaneGeometry(4.8,.95),new THREE.MeshBasicMaterial({map:tx,transparent:true,side:THREE.DoubleSide})));m.position.set(x,y,z);return m}
+function npc(x,z,color,name){let b=cube(x,1,z,.65,1.5,.5,color);ball(x,1.95,z,.27,0xe5b99a);label(x,2.55,z,name);return b}
+function marker(x,z,name,lines,fn){let m=ball(x,.8,z,.4,0x65e6ff,true);label(x,1.45,z,name);markers.push({m,name,lines,fn})}
+function clear(){objects.forEach(o=>{scene.remove(o);o.geometry?.dispose();if(o.material?.map)o.material.map.dispose();o.material?.dispose()});objects=[];markers=[]}
+function floor(sky,ground){scene.background=new THREE.Color(sky);scene.fog=new THREE.Fog(sky,38,125);let f=new THREE.Mesh(new THREE.PlaneGeometry(240,240),material(ground));f.rotation.x=-Math.PI/2;add(f)}
+function tree(x,z,c=0x2e9666){cube(x,.9,z,.35,1.8,.35,0x72513a);ball(x,2.6,z,1.15,c)}
+function buildCity(){
+ floor(0x8dc7dc,0x617a72);
+ // roads and blocks
+ cube(0,.025,0,12,.08,190,0x303e4b);cube(0,.03,0,190,.08,12,0x303e4b);
+ for(let z=-85;z<=85;z+=18){for(let x=-82;x<=82;x+=18){if(Math.abs(x)<12||Math.abs(z)<12)continue;let h=9+(Math.abs(Math.sin(x*2+z))*20);cube(x,h/2,z,10,h,10,[0x506f83,0x6b8290,0x8497a2][Math.abs(Math.floor(x+z))%3]);for(let yy=2;yy<h-1;yy+=3)for(let xx=-3;xx<=3;xx+=3)cube(x+xx,yy,z+5.08,.9,1.2,.05,0x9ce6ef,{metal:.2})}}
+ for(let i=-8;i<=8;i++){tree(i*8,-13,0x328b63);tree(i*8,13,0x3c9b6b)}
+ for(let z=-85;z<85;z+=12)cube(0,.09,z,.2,.02,4,0xffd978);
+ // small vehicles
+ for(let i=0;i<5;i++){let car=cube(-7+i*3,.65,-24-i*9,2.4,.8,4,[0x4a9dbb,0x9e6f55,0xadb9c2][i%3],{metal:.4});for(let dx of [-.8,.8])for(let dz of [-1.2,1.2])ball(car.position.x+dx,.28,car.position.z+dz,.24,0x18222b)}
+ npc(-5,-5,0x9c6b55,"MIA");npc(16,8,0x426d98,"DR. VEYRON");
+ marker(-5,-5,"MIA",["Mia: This city is enormous! Let's explore before the day ends.","ALRUBIO: Stay close. We'll find out what the warnings mean together.","Mia: Deal. And don't forget our promise to Mum and Dad."],()=>{mission=1;notify("Mia joined you. New objective: visit the information plaza.")});
+ marker(16,8,"ADRIAN",["Dr. Adrian: Environmental changes are accelerating. Our evacuation plan is now active.","We have seven days to move people to safety. The destination is LP 890-9c.","I need you to help locate the missing research archive."],()=>{mission=2;notify("New objective: find the research archive.")});
+ marker(0,-30,"CITY SCREEN",["CITY ALERT: Air quality and water reserves are worsening in several regions.","Residents are asked to conserve resources. No panic, please.","The public display changes: SEVEN DAYS REMAIN."],()=>{mission=1;notify("City alert recorded in your journal.")});
+ marker(-25,20,"PARK GATE",["A quiet green space sits between the towers.","A sign reads: 'A city is more than its buildings. Protect the life around it.'"],()=>notify("Discovery added: The Green Promise."));
+ marker(28,-22,"RESEARCH HUB",["Dr. Adrian: Seraphina Vex was my research partner. Her lab accident left unanswered questions.","Her files mention PROJECT CHIMERA and a signal beneath NOVARA.","The final recording may be stored in the off-world archive."],()=>{mission=3;notify("Research clue found. Follow the blue gateway.")});
+ marker(0,48,"BLUE GATEWAY",["A transport beacon hums softly.","Destination: NOVARA — expedition landing zone.","Travel to the new world when you're ready."],()=>buildNovara());
+}
+function buildNovara(){
+ zone="novara";clear();floor(0x5b9db1,0x276b51);$("chapter").textContent="NOVARA · NEW HOME";$("mission").textContent="MISSION: Explore the alien forest and find the ancient archive.";
+ for(let i=0;i<70;i++){let x=Math.sin(i*17.1)*62,z=Math.cos(i*9.7)*58;tree(x,z,[0x319e70,0x57b78c,0x238e91][i%3]);if(i%5===0)ball(x+2,.25,z+1,.45,0x72cde2,true)}
+ // cliffs / floating rocks / lake
+ for(let i=0;i<9;i++){let x=-50+i*12;cube(x,5,-45,8,10,5,0x526f78)}
+ let water=new THREE.Mesh(new THREE.PlaneGeometry(34,22),new THREE.MeshStandardMaterial({color:0x279fc3,roughness:.18,metalness:.25,transparent:true,opacity:.86}));water.rotation.x=-Math.PI/2;water.position.set(27,.12,20);add(water);
+ npc(5,2,0x5c9b83,"ZYRAN GUIDE");
+ marker(5,2,"ALIEN GUIDE",["Guide: Welcome to NOVARA. Our civilisation is fading, and we hoped human science could help us.","Some leaders want to take human knowledge without consent. Others want a true alliance.","We must decide what kind of future deserves to survive."],()=>{mission=4;notify("New objective: discover the ancient archive.")});
+ marker(-18,-22,"ANCIENT ARCHIVE",["An inscription glows: TWO CIVILISATIONS. ONE FUTURE. ONE RESPONSIBILITY.","The archive reveals PROJECT ASCENSION: a plan to collect human memories and discoveries to save the alien civilisation.","The plan was hidden from the peaceful members of this world. The truth is yours to share."],()=>finalChoice());
+ marker(31,19,"AQUA REALM",["The lake reflects a sky filled with unfamiliar constellations.","A research note suggests the water system may help restore damaged ecosystems."],()=>notify("Discovery added: Aqua Realm."));
+ marker(-38,25,"LUMINA FOREST",["Strange luminous plants respond to gentle movement.","The forest is not a resource to own. It is a living system to understand."],()=>notify("Discovery added: Lumina Forest."));
+}
+function notify(t){$("toast").textContent=t;$("toast").style.display="block";setTimeout(()=>$("toast").style.display="none",2600)}
+function showDialog(name,lines,done){let i=0;$("dialog").style.display="block";$("speaker").textContent=name;function step(){if(i<lines.length){$("words").textContent=lines[i++]}else{$("dialog").style.display="none";done?.()}}$("continue").onclick=step;step()}
+function interact(){if($("dialog").style.display==="block")return;if(!near)return;let it=near;near=null;showDialog(it.name,it.lines,it.fn)}
+function finalChoice(){showDialog("THE FUTURE OF ZYRAKSHARA",["Two civilisations stand at a turning point. How should they build their future?","Choose cooperation with consent, or cautious cooperation with strong safeguards."],()=>{let a=confirm("Choose OK for shared knowledge and equal partnership. Choose Cancel for cautious cooperation with safeguards.");let ending=a?"Humans and aliens create an equal council, sharing knowledge only by choice. Together they begin healing NOVARA.":"Humans and aliens agree on clear boundaries and careful cooperation. Trust grows through actions, not promises.";showDialog("EPILOGUE", [ending,"Their new civilisation is named ZYRAKSHARA — the place where two worlds become one.","TWO WORLDS. ONE FUTURE. ONE RESPONSIBILITY."],()=>{$("mission").textContent="STORY COMPLETE · Explore freely and discover the world.";notify("Story complete. You can keep exploring!");});})}
+function mapDraw(){mapctx.clearRect(0,0,224,224);mapctx.fillStyle="#0b2936";mapctx.fillRect(0,0,224,224);mapctx.strokeStyle="#466c7a";mapctx.lineWidth=2;for(let i=20;i<224;i+=38){mapctx.beginPath();mapctx.moveTo(i,0);mapctx.lineTo(i,224);mapctx.stroke();mapctx.beginPath();mapctx.moveTo(0,i);mapctx.lineTo(224,i);mapctx.stroke()}mapctx.fillStyle="#9eeaff";mapctx.beginPath();mapctx.arc(112+player.position.x*1.2,112+player.position.z*1.2,6,0,7);mapctx.fill();mapctx.fillStyle="#f6d77a";markers.forEach(m=>{let x=112+m.m.position.x*1.2,y=112+m.m.position.z*1.2;if(x>0&&x<224&&y>0&&y<224){mapctx.beginPath();mapctx.arc(x,y,3.5,0,7);mapctx.fill()}})}
+function setup(){scene=new THREE.Scene();camera=new THREE.PerspectiveCamera(70,innerWidth/innerHeight,.1,350);renderer=new THREE.WebGLRenderer({antialias:true});renderer.setSize(innerWidth,innerHeight);renderer.setPixelRatio(Math.min(devicePixelRatio,1.7));document.body.appendChild(renderer.domElement);scene.add(new THREE.HemisphereLight(0xdaf6ff,0x24323b,2.1));let sun=new THREE.DirectionalLight(0xffffff,2.1);sun.position.set(20,35,10);scene.add(sun);player=new THREE.Group();let avatar=new THREE.Mesh(new THREE.CapsuleGeometry(.34,.9,4,8),material(0x2775a5));avatar.position.y=1;player.add(avatar);scene.add(player);clock=new THREE.Clock();buildCity();animate()}
+function animate(){requestAnimationFrame(animate);if(!started)return;let dt=Math.min(clock.getDelta(),.04);let f=(keys.w?1:0)-(keys.s?1:0)+joy.y,s=(keys.d?1:0)-(keys.a?1:0)+joy.x;let v=new THREE.Vector3(s,0,-f);if(v.length()>0){v.normalize().applyAxisAngle(new THREE.Vector3(0,1,0),yaw);player.position.addScaledVector(v,dt*8)}player.position.x=THREE.MathUtils.clamp(player.position.x,-85,85);player.position.z=THREE.MathUtils.clamp(player.position.z,-85,85);let target=new THREE.Vector3(player.position.x,1.5,player.position.z);camera.position.lerp(new THREE.Vector3(target.x+Math.sin(yaw)*8,target.y+3+pitch,target.z+Math.cos(yaw)*8),.13);camera.lookAt(target);near=null;let best=3.5;markers.forEach(m=>{let d=m.m.position.distanceTo(new THREE.Vector3(player.position.x,.8,player.position.z));if(d<best){best=d;near=m}});$("bottom").textContent=near?"NEARBY: "+near.name+" · Press E / USE":"Explore freely · Find glowing markers to interact";mapDraw();renderer.render(scene,camera)}
+$("begin").onclick=()=>{$("start").style.display="none";started=true;setup();if(matchMedia("(pointer:fine)").matches)renderer.domElement.requestPointerLock?.()};
+document.addEventListener("keydown",e=>{keys[e.key.toLowerCase()]=true;if(e.key.toLowerCase()==="e")interact()});document.addEventListener("keyup",e=>keys[e.key.toLowerCase()]=false);document.addEventListener("mousemove",e=>{if(document.pointerLockElement){yaw-=e.movementX*.003;pitch=THREE.MathUtils.clamp(pitch-e.movementY*.003,-.5,.5)}});
+$("use").onclick=interact;const pad=$("joystick"),nub=$("nub");pad.addEventListener("touchmove",e=>{e.preventDefault();let r=pad.getBoundingClientRect(),t=e.touches[0],dx=t.clientX-r.left-r.width/2,dy=t.clientY-r.top-r.height/2,l=Math.max(1,Math.hypot(dx,dy)),m=Math.min(34,l);joy.x=dx/l*m/34;joy.y=-dy/l*m/34;nub.style.transform=`translate(${joy.x*34}px,${-joy.y*34}px)`},{passive:false});pad.addEventListener("touchend",()=>{joy={x:0,y:0};nub.style.transform=""});let last=null;addEventListener("touchstart",e=>{let t=e.changedTouches[0];if(t.clientX>innerWidth*.4)last={x:t.clientX,y:t.clientY}},{passive:true});addEventListener("touchmove",e=>{if(!last)return;let t=e.changedTouches[0];yaw-=(t.clientX-last.x)*.006;pitch=THREE.MathUtils.clamp(pitch-(t.clientY-last.y)*.004,-.5,.5);last={x:t.clientX,y:t.clientY}},{passive:true});addEventListener("touchend",()=>last=null);addEventListener("resize",()=>{if(!camera)return;camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight)});
+})();
+</script></body></html>
